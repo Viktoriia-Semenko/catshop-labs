@@ -1,0 +1,44 @@
+name: Lab 03 CI
+
+on:
+  push:
+    branches:
+      - lab-03
+
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'lab-03/**'
+      - '.github/workflows/ci-lab-03.yml'
+      - '.github/workflows/_build-and-test.yml'
+      - '.github/actions/lab03-install/**'
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-test:
+    uses: ./.github/workflows/_build-and-test.yml
+    with:
+      image: ghcr.io/viktoriia-semenko/catshop-labs/catshop-lab03
+      tag: ${{ github.sha }}
+      publish: false
+
+  report:
+    needs: build-and-test
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Read build outputs
+        env:
+          IMAGE_TAG: ${{ needs.build-and-test.outputs.tag }}
+          IMAGE_DIGEST: ${{ needs.build-and-test.outputs.digest }}
+        run: |
+          echo "Image tag: $IMAGE_TAG"
+          echo "Image digest: $IMAGE_DIGEST"
+
+          test -n "$IMAGE_TAG"
+          test -n "$IMAGE_DIGEST"
+          test "$IMAGE_TAG" = "$GITHUB_SHA"
