@@ -50,3 +50,27 @@ jobs:
     uses: ./.github/workflows/_qa.yml
     with:
       image: ${{ needs.build-and-test.outputs.image-ref }}
+
+  release:
+    if: github.event_name == 'push'
+    needs: [build-and-test, qa]
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Record QA-approved image
+        env:
+          IMAGE_REF: ${{ needs.build-and-test.outputs.image-ref }}
+        run: |
+          printf '%s\n' "$IMAGE_REF" > lab-03/published.txt
+          cat lab-03/published.txt
+          echo "QA-approved image: $IMAGE_REF" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload published image reference
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab03-published
+          path: lab-03/published.txt
+          if-no-files-found: error
