@@ -1,0 +1,1 @@
+ghcr.io/viktoriia-semenko/catshop-labs/catshop-lab03@sha256:9ce44d42f2ea4eb2e562842e1a0dd916f2746689146b6535de6da658cfaf5e2e
