@@ -41,3 +41,16 @@ The test was corrected without changing `app.py`.
 - `test_unsupported_method_does_not_change_counter` verifies that an unsupported POST request returns HTTP 405 without incrementing the visits counter.
 
 Both profiles are executed through a GitHub Actions matrix, with JUnit XML reports uploaded as artifacts.
+
+## Required status checks
+
+The QA matrix produces two checks:
+
+- `qa / qa (default)`
+- `qa / qa (partner)`
+
+These are the check names that a branch protection rule would reference if QA were required on pull requests.
+
+Currently, QA runs on pushes after image publication. It gates the release job rather than pull request merging.
+
+Renaming the workflow jobs would change the check names and require the corresponding branch rule to be updated.
