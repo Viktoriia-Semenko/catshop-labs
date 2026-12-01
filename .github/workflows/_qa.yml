@@ -16,9 +16,16 @@ jobs:
   qa:
     runs-on: ubuntu-24.04
 
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [default, partner]
+
     env:
       QA_IMAGE: ${{ inputs.image }}
       QA_BASE_URL: http://localhost:8080
+      QA_PROFILE: ${{ matrix.profile }}
+      COMPOSE_PROFILES: ${{ matrix.profile == 'partner' && 'partner' || '' }}
 
     steps:
       - name: Checkout repository
@@ -44,7 +51,15 @@ jobs:
         run: docker compose -f lab-03/qa/compose.qa.yaml up -d --wait
 
       - name: Run QA tests
-        run: python -m pytest lab-03/qa -v
+        run: python -m pytest lab-03/qa -v --junitxml=qa-report.xml
+
+      - name: Upload QA report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-report-${{ matrix.profile }}
+          path: qa-report.xml
+          if-no-files-found: warn
 
       - name: Tear down QA stack
         if: always()
