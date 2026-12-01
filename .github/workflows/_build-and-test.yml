@@ -44,6 +44,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Cache Python dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-lab03-pip-3.12-${{ hashFiles('lab-03/requirements*.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-lab03-pip-3.12-
+
       - name: Install dependencies
         uses: ./.github/actions/lab03-install
         with:
@@ -84,3 +92,5 @@ jobs:
           push: ${{ inputs.publish }}
           load: ${{ !inputs.publish }}
           tags: ${{ inputs.image }}:${{ inputs.tag }}
+          cache-from: type=gha,scope=lab03
+          cache-to: type=gha,scope=lab03,mode=max
