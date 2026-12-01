@@ -28,6 +28,10 @@ on:
         description: Tag of the built image
         value: ${{ inputs.tag }}
 
+      image-ref:
+        description: Full image reference including digest
+        value: ${{ inputs.image }}@${{ jobs.image.outputs.digest }}
+
 permissions:
   contents: read
   packages: write
