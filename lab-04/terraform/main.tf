@@ -25,3 +25,33 @@ resource "docker_network" "catshop" {
 resource "docker_volume" "postgres_data" {
   name = "postgres-data"
 }
+
+resource "random_password" "postgres" {
+  length  = 32
+  special = false
+}
+
+resource "docker_image" "postgres" {
+  name         = "postgres:16-alpine"
+  keep_locally = true
+}
+
+resource "docker_container" "postgres" {
+  name  = "postgres"
+  image = docker_image.postgres.image_id
+
+  env = [
+    "POSTGRES_DB=catshop",
+    "POSTGRES_USER=catshop",
+    "POSTGRES_PASSWORD=${random_password.postgres.result}"
+  ]
+
+  networks_advanced {
+    name = docker_network.catshop.name
+  }
+
+  volumes {
+    volume_name    = docker_volume.postgres_data.name
+    container_path = "/var/lib/postgresql/data"
+  }
+}
