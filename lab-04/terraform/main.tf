@@ -17,3 +17,11 @@ terraform {
 provider "docker" {
   host = var.docker_host
 }
+
+resource "docker_network" "catshop" {
+  name = "catshop"
+}
+
+resource "docker_volume" "postgres_data" {
+  name = "postgres-data"
+}
