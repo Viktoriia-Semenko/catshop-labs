@@ -1,0 +1,76 @@
+name: Lab 03 CI
+
+on:
+  push:
+    branches:
+      - lab-03
+
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'lab-03/**'
+      - '.github/workflows/ci-lab-03.yml'
+      - '.github/workflows/_build-and-test.yml'
+      - '.github/actions/lab03-install/**'
+      - '.github/workflows/_qa.yml'
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-test:
+    uses: ./.github/workflows/_build-and-test.yml
+    with:
+      image: ghcr.io/viktoriia-semenko/catshop-labs/catshop-lab03
+      tag: ${{ github.sha }}
+      publish: ${{ github.event_name == 'push' }}
+
+  report:
+    needs: build-and-test
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Read build outputs
+        env:
+          IMAGE_TAG: ${{ needs.build-and-test.outputs.tag }}
+          IMAGE_DIGEST: ${{ needs.build-and-test.outputs.digest }}
+        run: |
+          echo "Image tag: $IMAGE_TAG"
+          echo "Image digest: $IMAGE_DIGEST"
+
+          test -n "$IMAGE_TAG"
+          test -n "$IMAGE_DIGEST"
+          test "$IMAGE_TAG" = "$GITHUB_SHA"
+
+  qa:
+    if: github.event_name == 'push'
+    needs: build-and-test
+    uses: ./.github/workflows/_qa.yml
+    with:
+      image: ${{ needs.build-and-test.outputs.image-ref }}
+
+  release:
+    if: github.event_name == 'push'
+    needs: [build-and-test, qa]
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Record QA-approved image
+        env:
+          IMAGE_REF: ${{ needs.build-and-test.outputs.image-ref }}
+        run: |
+          printf '%s\n' "$IMAGE_REF" > lab-03/published.txt
+          cat lab-03/published.txt
+          echo "QA-approved image: $IMAGE_REF" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload published image reference
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab03-published
+          path: lab-03/published.txt
+          if-no-files-found: error
