@@ -91,3 +91,26 @@ resource "docker_container" "web" {
     EOT
   }
 }
+
+resource "docker_container" "proxy" {
+  name  = "proxy"
+  image = docker_image.nginx.image_id
+
+  networks_advanced {
+    name = docker_network.catshop.name
+  }
+
+  ports {
+    internal = 80
+    external = var.port
+    ip       = var.bind_ip
+  }
+
+  upload {
+    file = "/etc/nginx/conf.d/default.conf"
+
+    content = templatefile("${path.module}/nginx.conf.tftpl", {
+      servers = docker_container.web[*].name
+    })
+  }
+}
