@@ -55,3 +55,39 @@ resource "docker_container" "postgres" {
     container_path = "/var/lib/postgresql/data"
   }
 }
+
+resource "docker_image" "nginx" {
+  name         = "nginx:1.27-alpine"
+  keep_locally = true
+}
+
+resource "docker_container" "web" {
+  count = 2
+
+  name     = "web-${count.index}"
+  hostname = "web-${count.index}"
+  image    = docker_image.nginx.image_id
+
+  networks_advanced {
+    name = docker_network.catshop.name
+  }
+
+  upload {
+    file = "/etc/nginx/conf.d/default.conf"
+
+    content = <<-EOT
+      server {
+        listen 80;
+        default_type text/plain;
+
+        location /health {
+          return 200 "ok\n";
+        }
+
+        location /whoami {
+          return 200 "$hostname\n";
+        }
+      }
+    EOT
+  }
+}
