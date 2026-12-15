@@ -2,7 +2,13 @@ name: Lab 05 - promotion
 
 on:
   push:
-    branches: [main, lab-05]
+    branches: [main]
+    paths:
+      - 'lab-05/**'
+      - '!lab-05/PROMOTION.md'
+      - '.github/workflows/lab-05.yml'
+  pull_request:
+    branches: [main]
     paths: ["lab-05/**", ".github/workflows/lab-05.yml"]
   workflow_dispatch:
 
@@ -10,12 +16,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: lab-05-${{ github.repository }}
   cancel-in-progress: false
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/lab-05'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -50,6 +56,9 @@ jobs:
 
   resolve:
     needs: build
+    if: >-
+      !cancelled() && (needs.build.result == 'success' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -70,9 +79,18 @@ jobs:
         env:
           IMAGE: ${{ needs.build.outputs.image }}
           BUILD_DIGEST: ${{ needs.build.outputs.digest }}
+          PLAN_IMAGE: ghcr.io/viktoriia-semenko/catshop-labs-lab05@sha256:3eae32f07322ef94800eaa98f1c1f493749d1d0bc0439bf0c869651c4d0cb455
         run: |
           set -euo pipefail
-          digest=$(docker buildx imagetools inspect "${IMAGE}:${GITHUB_SHA}" \
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            IMAGE="${PLAN_IMAGE%@*}"
+            BUILD_DIGEST="${PLAN_IMAGE##*@}"
+            target="$PLAN_IMAGE"
+            echo "PR plan only: using a previously published image"
+          else
+            target="${IMAGE}:${GITHUB_SHA}"
+          fi
+          digest=$(docker buildx imagetools inspect "$target" \
             --format '{{json .Manifest}}' | jq -er '.digest')
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           [[ "$digest" == "$BUILD_DIGEST" ]]
@@ -80,4 +98,274 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "image_ref=$image_ref" >> "$GITHUB_OUTPUT"
           echo "Resolved image: $image_ref"
-          printf '### Published artifact\n\n`%s`\n' "$image_ref" >> "$GITHUB_STEP_SUMMARY"
+          printf '### Resolved artifact\n\n`%s`\n' "$image_ref" >> "$GITHUB_STEP_SUMMARY"
+
+  edge:
+    needs: resolve
+    if: >-
+      !cancelled() && needs.resolve.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: lab-05/edge
+    env:
+      TF_IN_AUTOMATION: '1'
+      TF_INPUT: '0'
+      TF_CLI_ARGS_plan: '-parallelism=4'
+      TF_CLI_ARGS_apply: '-parallelism=4'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.9.8'
+          terraform_wrapper: false
+      - id: cert
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
+        with:
+          signer: https://grizik.tech
+      - name: Inspect containers in the assigned space
+        run: docker ps --format 'table {{.Names}}\t{{.Ports}}'
+      - id: state
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
+        with:
+          login: ${{ steps.cert.outputs.login }}
+          state_name: lab-05-edge
+      - name: Terraform init
+        env:
+          STATE_ADDRESS: ${{ steps.state.outputs.address }}
+          LOCK_ADDRESS: ${{ steps.state.outputs.lock_address }}
+        run: |
+          terraform init -no-color -reconfigure \
+            -backend-config="address=$STATE_ADDRESS" \
+            -backend-config="lock_address=$LOCK_ADDRESS" \
+            -backend-config="unlock_address=$LOCK_ADDRESS"
+      - name: Terraform validate
+        run: terraform validate -no-color
+      - name: Terraform plan
+        run: terraform plan -no-color -out=tfplan
+      - name: Terraform apply
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: terraform apply -no-color tfplan
+      - name: Probe the front door
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: |
+          set -euo pipefail
+          base=$(terraform output -raw url)
+          base=${base%/}
+          for attempt in {1..30}; do
+            if curl -fsS --max-time 5 "$base/health"; then break; fi
+            sleep 2
+          done
+          curl -fsS --max-time 5 "$base/health"
+          for environment in integration prod; do
+            code=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "$base/$environment/health")
+            echo "$environment before its deployment: HTTP $code"
+            echo "$environment before its deployment: HTTP $code" >> "$GITHUB_STEP_SUMMARY"
+          done
+
+  integration:
+    needs: [resolve, edge]
+    if: >-
+      !cancelled() && needs.resolve.result == 'success' && needs.edge.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    environment:
+      name: integration
+      url: ${{ steps.probe.outputs.url }}
+    defaults:
+      run:
+        working-directory: lab-05/envs/integration
+    env:
+      TF_IN_AUTOMATION: '1'
+      TF_INPUT: '0'
+      TF_CLI_ARGS_plan: '-parallelism=4'
+      TF_CLI_ARGS_apply: '-parallelism=4'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.9.8'
+          terraform_wrapper: false
+      - id: cert
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
+        with:
+          signer: https://grizik.tech
+      - id: state
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
+        with:
+          login: ${{ steps.cert.outputs.login }}
+          state_name: lab-05-integration
+      - name: Terraform init
+        env:
+          STATE_ADDRESS: ${{ steps.state.outputs.address }}
+          LOCK_ADDRESS: ${{ steps.state.outputs.lock_address }}
+        run: |
+          terraform init -no-color -reconfigure \
+            -backend-config="address=$STATE_ADDRESS" \
+            -backend-config="lock_address=$LOCK_ADDRESS" \
+            -backend-config="unlock_address=$LOCK_ADDRESS"
+      - name: Terraform validate
+        run: terraform validate -no-color
+      - name: Terraform plan
+        env:
+          TF_VAR_image_ref: ${{ needs.resolve.outputs.image_ref }}
+          TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
+          TF_VAR_app_secret: ${{ secrets.APP_SECRET }}
+          TF_VAR_cat_greeting: ${{ vars.CAT_GREETING }}
+        run: terraform plan -no-color -out=tfplan
+      - name: Terraform apply
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: terraform apply -no-color tfplan
+      - name: Verify the deployment
+        id: probe
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          EXPECTED_DIGEST: ${{ needs.resolve.outputs.digest }}
+          EXPECTED_GREETING: ${{ vars.CAT_GREETING }}
+          EXPECTED_ENV: integration
+        run: |
+          set -euo pipefail
+          url=$(terraform output -raw url)
+          base=${url%/}
+          ready=false
+          for attempt in {1..30}; do
+            if curl -fsS --max-time 5 "$base/health" >/dev/null &&
+               curl -fsS --max-time 5 "$base/ready" > ready.json &&
+               jq -e --arg env "$EXPECTED_ENV" --arg greeting "$EXPECTED_GREETING" \
+                 '.ready == true and .env == $env and .store == "postgres" and .greeting == $greeting' ready.json >/dev/null &&
+               curl -fsS --max-time 5 "$base/version" > version.json &&
+               jq -e --arg digest "$EXPECTED_DIGEST" --arg env "$EXPECTED_ENV" \
+                 '.digest == $digest and .env == $env' version.json >/dev/null; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          [[ "$ready" == true ]]
+          jq '{env, ready, store, greeting, config}' ready.json
+          jq '{env, sha, digest}' version.json
+          for attempt in {1..10}; do
+            curl -fsS --max-time 5 -H 'Connection: close' "$base/whoami" | jq -er '.host'
+          done > replicas.txt
+          sort replicas.txt | uniq -c
+          [[ $(sort -u replicas.txt | wc -l) -eq 2 ]]
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          {
+            echo "### $EXPECTED_ENV deployment"
+            echo "URL: $url"
+            echo "Digest: $EXPECTED_DIGEST"
+            echo "Configuration hash: $(jq -r .config ready.json)"
+            echo "Two replicas answered"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  prod:
+    needs: [resolve, integration]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      needs.resolve.result == 'success' && needs.integration.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    environment:
+      name: prod
+      url: ${{ steps.probe.outputs.url }}
+    defaults:
+      run:
+        working-directory: lab-05/envs/prod
+    env:
+      TF_IN_AUTOMATION: '1'
+      TF_INPUT: '0'
+      TF_CLI_ARGS_plan: '-parallelism=4'
+      TF_CLI_ARGS_apply: '-parallelism=4'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.9.8'
+          terraform_wrapper: false
+      - id: cert
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-cert@v1
+        with:
+          signer: https://grizik.tech
+      - id: state
+        uses: kse-ci-cd-basics-course/catshop-grader/catshop-state@v1
+        with:
+          login: ${{ steps.cert.outputs.login }}
+          state_name: lab-05-prod
+      - name: Terraform init
+        env:
+          STATE_ADDRESS: ${{ steps.state.outputs.address }}
+          LOCK_ADDRESS: ${{ steps.state.outputs.lock_address }}
+        run: |
+          terraform init -no-color -reconfigure \
+            -backend-config="address=$STATE_ADDRESS" \
+            -backend-config="lock_address=$LOCK_ADDRESS" \
+            -backend-config="unlock_address=$LOCK_ADDRESS"
+      - name: Terraform validate
+        run: terraform validate -no-color
+      - name: Terraform plan
+        env:
+          TF_VAR_image_ref: ${{ needs.resolve.outputs.image_ref }}
+          TF_VAR_db_password: ${{ secrets.DB_PASSWORD }}
+          TF_VAR_app_secret: ${{ secrets.APP_SECRET }}
+          TF_VAR_cat_greeting: ${{ vars.CAT_GREETING }}
+        run: terraform plan -no-color -out=tfplan
+      - name: Terraform apply
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        run: terraform apply -no-color tfplan
+      - name: Verify the deployment
+        id: probe
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          EXPECTED_DIGEST: ${{ needs.resolve.outputs.digest }}
+          EXPECTED_GREETING: ${{ vars.CAT_GREETING }}
+          EXPECTED_ENV: prod
+        run: |
+          set -euo pipefail
+          url=$(terraform output -raw url)
+          base=${url%/}
+          ready=false
+          for attempt in {1..30}; do
+            if curl -fsS --max-time 5 "$base/health" >/dev/null &&
+               curl -fsS --max-time 5 "$base/ready" > ready.json &&
+               jq -e --arg env "$EXPECTED_ENV" --arg greeting "$EXPECTED_GREETING" \
+                 '.ready == true and .env == $env and .store == "postgres" and .greeting == $greeting' ready.json >/dev/null &&
+               curl -fsS --max-time 5 "$base/version" > version.json &&
+               jq -e --arg digest "$EXPECTED_DIGEST" --arg env "$EXPECTED_ENV" \
+                 '.digest == $digest and .env == $env' version.json >/dev/null; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          [[ "$ready" == true ]]
+          jq '{env, ready, store, greeting, config}' ready.json
+          jq '{env, sha, digest}' version.json
+          for attempt in {1..10}; do
+            curl -fsS --max-time 5 -H 'Connection: close' "$base/whoami" | jq -er '.host'
+          done > replicas.txt
+          sort replicas.txt | uniq -c
+          [[ $(sort -u replicas.txt | wc -l) -eq 2 ]]
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          {
+            echo "### $EXPECTED_ENV deployment"
+            echo "URL: $url"
+            echo "Digest: $EXPECTED_DIGEST"
+            echo "Configuration hash: $(jq -r .config ready.json)"
+            echo "Two replicas answered"
+          } >> "$GITHUB_STEP_SUMMARY"
