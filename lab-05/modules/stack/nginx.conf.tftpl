@@ -1,0 +1,17 @@
+upstream backend {
+    zone backend 64k;
+    resolver 127.0.0.11 valid=5s ipv6=off;
+%{ for server in servers ~}
+    server ${server}:8080 resolve;
+%{ endfor ~}
+}
+
+server {
+    listen 80;
+
+    location / {
+        proxy_pass http://backend;
+        proxy_connect_timeout 2s;
+        proxy_next_upstream error timeout http_502 http_503 http_504;
+    }
+}
