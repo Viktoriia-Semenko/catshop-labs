@@ -2,7 +2,7 @@ name: Lab 05 - promotion
 
 on:
   push:
-    branches: [main, lab-05]
+    branches: [main]
     paths:
       - 'lab-05/**'
       - '!lab-05/PROMOTION.md'
@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   build:
-    if: (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/lab-05' && github.event_name == 'push')) && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -79,7 +79,7 @@ jobs:
         env:
           IMAGE: ${{ needs.build.outputs.image }}
           BUILD_DIGEST: ${{ needs.build.outputs.digest }}
-          PLAN_IMAGE: ghcr.io/viktoriia-semenko/catshop-labs-lab05@sha256:3eae32f07322ef94800eaa98f1c1f493749d1d0bc0439bf0c869651c4d0cb455
+          PLAN_IMAGE: ghcr.io/viktoriia-semenko/catshop-labs-lab05@sha256:5836cb8937ff2ffe7322d6409272a6a83353870df3235c3ed9f8489e6cfce217
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
@@ -150,10 +150,10 @@ jobs:
       - name: Terraform plan
         run: terraform plan -no-color -out=tfplan
       - name: Terraform apply
-        if: (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/lab-05' && github.event_name == 'push')) && github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: terraform apply -no-color tfplan
       - name: Probe the front door
-        if: (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/lab-05' && github.event_name == 'push')) && github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
           set -euo pipefail
           base=$(terraform output -raw url)
@@ -225,11 +225,11 @@ jobs:
           TF_VAR_cat_greeting: ${{ vars.CAT_GREETING }}
         run: terraform plan -no-color -out=tfplan
       - name: Terraform apply
-        if: (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/lab-05' && github.event_name == 'push')) && github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: terraform apply -no-color tfplan
       - name: Verify the deployment
         id: probe
-        if: (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/lab-05' && github.event_name == 'push')) && github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           EXPECTED_DIGEST: ${{ needs.resolve.outputs.digest }}
           EXPECTED_GREETING: ${{ vars.CAT_GREETING }}
@@ -272,7 +272,7 @@ jobs:
   prod:
     needs: [resolve, integration]
     if: >-
-      !cancelled() && (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/lab-05' && github.event_name == 'push')) && github.event_name != 'pull_request' &&
+      !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
       needs.resolve.result == 'success' && needs.integration.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -326,11 +326,11 @@ jobs:
           TF_VAR_cat_greeting: ${{ vars.CAT_GREETING }}
         run: terraform plan -no-color -out=tfplan
       - name: Terraform apply
-        if: (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/lab-05' && github.event_name == 'push')) && github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: terraform apply -no-color tfplan
       - name: Verify the deployment
         id: probe
-        if: (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/lab-05' && github.event_name == 'push')) && github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           EXPECTED_DIGEST: ${{ needs.resolve.outputs.digest }}
           EXPECTED_GREETING: ${{ vars.CAT_GREETING }}
