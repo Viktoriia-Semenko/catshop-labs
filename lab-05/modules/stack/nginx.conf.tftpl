@@ -9,6 +9,25 @@ upstream backend {
 server {
     listen 80;
 
+    resolver 127.0.0.11 valid=5s ipv6=off;
+    resolver_timeout 2s;
+
+%{ for index, server in servers ~}
+    location = /metrics/${index} {
+        set $replica ${server}:8080;
+        proxy_pass http://$replica/metrics;
+        proxy_connect_timeout 2s;
+    }
+
+%{ endfor ~}
+    location = /metrics {
+        return 404;
+    }
+
+    location /metrics/ {
+        return 404;
+    }
+
     location / {
         proxy_pass http://backend;
         proxy_connect_timeout 2s;

@@ -1,9 +1,18 @@
+map "$uri:$http_x_forwarded_for" $deny_metrics {
+    default 0;
+    ~^/(integration|prod)/metrics(/[^:]*)?:.+ 1;
+}
+
 server {
     listen 80;
     server_name _;
 
     resolver 127.0.0.11 valid=5s ipv6=off;
     resolver_timeout 2s;
+
+    if ($deny_metrics) {
+        return 403;
+    }
 
     location = /health {
         default_type text/plain;
