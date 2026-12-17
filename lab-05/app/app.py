@@ -20,6 +20,8 @@ Do not change this file in lab 5. Lab 6 changes it, and that is lab 6.
 """
 import hashlib
 import json
+import logging
+import sys
 import os
 import socket
 import time
@@ -29,7 +31,7 @@ from uuid import uuid4
 
 from flask import Flask, Response, g, has_request_context, jsonify, request
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
-from werkzeug.serving import run_simple
+from werkzeug.serving import WSGIRequestHandler, run_simple
 
 app = Flask(__name__)
 
@@ -41,14 +43,30 @@ LATENCY = Histogram(
 )
 
 
+class JsonFormatter(logging.Formatter):
+    def format(self, record):
+        return json.dumps({
+            "level": record.levelname.lower(),
+            "message": super().format(record),
+            "request_id": getattr(g, "request_id", None) if has_request_context() else None,
+            **getattr(record, "fields", {}),
+        })
+
+
+class RequestHandler(WSGIRequestHandler):
+    def log_request(self, code="-", size="-"):
+        pass
+
+
+def configure_logging():
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(JsonFormatter())
+    logging.basicConfig(level=logging.INFO, handlers=[handler], force=True)
+    logging.captureWarnings(True)
+
+
 def log_event(level, message, **fields):
-    record = {
-        "level": level,
-        "message": message,
-        "request_id": g.request_id if has_request_context() else None,
-        **fields,
-    }
-    print(json.dumps(record), flush=True)
+    app.logger.log(getattr(logging, level.upper()), message, extra={"fields": fields})
 
 
 @app.before_request
@@ -268,8 +286,9 @@ def cats():
 
 
 if __name__ == "__main__":
+    configure_logging()
     if DATABASE_URL:
         init_db()
     port = int(os.environ.get("PORT", "8080"))
     log_event("info", "catshop started", port=port, env=APP_ENV, config=config_hash())
-    run_simple("0.0.0.0", port, app, threaded=True)
+    run_simple("0.0.0.0", port, app, threaded=True, request_handler=RequestHandler)
