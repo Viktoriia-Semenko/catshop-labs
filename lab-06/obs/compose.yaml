@@ -60,3 +60,15 @@ services:
       - ./provisioning:/etc/grafana/provisioning/dashboards:ro
       - ./dashboards:/var/lib/grafana/dashboards:ro
     ports: ["127.0.0.1:3000:3000"]
+
+  vmalert:
+    image: victoriametrics/vmalert:v1.157.0
+    depends_on: [platform]
+    command:
+      - -datasource.url=http://platform:8428
+      - -rule=/etc/vmalert/alerts.yml
+      - -rule.evalDelay=5s
+      - -notifier.blackhole
+    volumes:
+      - ../alerts.yml:/etc/vmalert/alerts.yml:ro
+    ports: ["127.0.0.1:8880:8880"]
