@@ -13,9 +13,18 @@
 name: lab06-obs
 
 services:
+  app:
+    build: ../../lab-05/app
+    image: catshop-lab06:local
+    pull_policy: never
+    environment:
+      APP_ENV: local
+    ports: ["127.0.0.1:18087:8080"]
+
   # The same VictoriaMetrics the course runs, same version, one process doing
   # storage, scraping and the query API.
   platform:
+    depends_on: [app]
     image: victoriametrics/victoria-metrics:v1.157.0
     command:
       - -promscrape.config=/etc/vm/scrape.yml
@@ -32,7 +41,7 @@ services:
       - -search.latencyOffset=5s
     volumes:
       - ./scrape.yml:/etc/vm/scrape.yml:ro
-    ports: ["8428:8428"]
+    ports: ["127.0.0.1:8428:8428"]
 
   # What the course platform deliberately does not run, so that you can see
   # what it costs and what it buys. vmui answers questions; a dashboard answers
@@ -48,4 +57,6 @@ services:
       GF_USERS_DEFAULT_THEME: light
     volumes:
       - ./grafana:/etc/grafana/provisioning/datasources:ro
-    ports: ["3000:3000"]
+      - ./provisioning:/etc/grafana/provisioning/dashboards:ro
+      - ./dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["127.0.0.1:3000:3000"]
