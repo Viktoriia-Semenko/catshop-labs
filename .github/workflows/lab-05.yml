@@ -2,7 +2,7 @@ name: Lab 05 - promotion
 
 on:
   push:
-    branches: [main, lab-06]
+    branches: [main]
     paths:
       - 'lab-05/**'
       - '!lab-05/PROMOTION.md'
@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   build:
-    if: ((github.ref == 'refs/heads/main' && github.event_name != 'pull_request') || (github.ref == 'refs/heads/lab-06' && github.event_name == 'push'))
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -79,7 +79,7 @@ jobs:
         env:
           IMAGE: ${{ needs.build.outputs.image }}
           BUILD_DIGEST: ${{ needs.build.outputs.digest }}
-          PLAN_IMAGE: ghcr.io/viktoriia-semenko/catshop-labs-lab05@sha256:5836cb8937ff2ffe7322d6409272a6a83353870df3235c3ed9f8489e6cfce217
+          PLAN_IMAGE: ghcr.io/viktoriia-semenko/catshop-labs-lab05@sha256:da75c9bad8bba1c1e540777f17aff3f3fa46b5208983fd413ea9bbd618a3c9e6
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
@@ -150,10 +150,10 @@ jobs:
       - name: Terraform plan
         run: terraform plan -no-color -out=tfplan
       - name: Terraform apply
-        if: ((github.ref == 'refs/heads/main' && github.event_name != 'pull_request') || (github.ref == 'refs/heads/lab-06' && github.event_name == 'push'))
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: terraform apply -no-color tfplan
       - name: Probe the front door
-        if: ((github.ref == 'refs/heads/main' && github.event_name != 'pull_request') || (github.ref == 'refs/heads/lab-06' && github.event_name == 'push'))
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
           set -euo pipefail
           base=$(terraform output -raw url)
@@ -225,11 +225,11 @@ jobs:
           TF_VAR_cat_greeting: ${{ vars.CAT_GREETING }}
         run: terraform plan -no-color -out=tfplan
       - name: Terraform apply
-        if: ((github.ref == 'refs/heads/main' && github.event_name != 'pull_request') || (github.ref == 'refs/heads/lab-06' && github.event_name == 'push'))
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: terraform apply -no-color tfplan
       - name: Verify the deployment
         id: probe
-        if: ((github.ref == 'refs/heads/main' && github.event_name != 'pull_request') || (github.ref == 'refs/heads/lab-06' && github.event_name == 'push'))
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           EXPECTED_DIGEST: ${{ needs.resolve.outputs.digest }}
           EXPECTED_GREETING: ${{ vars.CAT_GREETING }}
@@ -272,7 +272,7 @@ jobs:
   prod:
     needs: [resolve, integration]
     if: >-
-      !cancelled() && ((github.ref == 'refs/heads/main' && github.event_name != 'pull_request') || (github.ref == 'refs/heads/lab-06' && github.event_name == 'push')) &&
+      !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
       needs.resolve.result == 'success' && needs.integration.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -326,11 +326,11 @@ jobs:
           TF_VAR_cat_greeting: ${{ vars.CAT_GREETING }}
         run: terraform plan -no-color -out=tfplan
       - name: Terraform apply
-        if: ((github.ref == 'refs/heads/main' && github.event_name != 'pull_request') || (github.ref == 'refs/heads/lab-06' && github.event_name == 'push'))
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: terraform apply -no-color tfplan
       - name: Verify the deployment
         id: probe
-        if: ((github.ref == 'refs/heads/main' && github.event_name != 'pull_request') || (github.ref == 'refs/heads/lab-06' && github.event_name == 'push'))
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:
           EXPECTED_DIGEST: ${{ needs.resolve.outputs.digest }}
           EXPECTED_GREETING: ${{ vars.CAT_GREETING }}
