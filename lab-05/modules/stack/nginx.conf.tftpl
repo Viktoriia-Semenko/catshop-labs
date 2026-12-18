@@ -8,6 +8,7 @@ upstream backend {
 
 server {
     listen 80;
+    proxy_set_header Host $host;
 
     resolver 127.0.0.11 valid=5s ipv6=off;
     resolver_timeout 2s;
