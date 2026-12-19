@@ -9,6 +9,7 @@ apiVersion: 1
 
 datasources:
   - name: course-platform
+    uid: catshop-vm
     type: prometheus
     access: proxy
     url: http://platform:8428

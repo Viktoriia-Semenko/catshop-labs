@@ -1,0 +1,13 @@
+groups:
+  - name: catshop-local
+    interval: 5s
+    rules:
+      - alert: CatshopHighServerErrorRate
+        expr: sum(rate(app_errors_total{job="my-app",env="local"}[1m])) > 0.2
+        for: 20s
+        labels:
+          severity: warning
+          env: local
+        annotations:
+          summary: "Catshop is returning frequent HTTP 5xx responses"
+          description: "The one-minute average has exceeded 0.2 server errors per second for 20 seconds."
